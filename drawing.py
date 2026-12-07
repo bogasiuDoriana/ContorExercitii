@@ -20,12 +20,17 @@ def draw_skeleton(frame, points):
     draw_points(frame, points)
 
 
+def draw_joint_angle(frame, points, indices, value):
+    """Evidentiaza cele 3 puncte ale articulatiei (a, varf, c) si scrie unghiul langa varf."""
+    a, vertex, c = (_pixel(points[i]) for i in indices)
+    cv2.line(frame, a, vertex, YELLOW, 4, cv2.LINE_AA)
+    cv2.line(frame, vertex, c, YELLOW, 4, cv2.LINE_AA)
+    draw_text(frame, f"{value:.0f} deg", (vertex[0] + 12, vertex[1]))
+
+
 def draw_knee_angle(frame, points, side, value):
     """Evidentiaza soldul, genunchiul si glezna si scrie unghiul langa genunchi."""
-    hip, knee, ankle = (_pixel(points[i]) for i in KNEE[side])
-    cv2.line(frame, hip, knee, YELLOW, 4, cv2.LINE_AA)
-    cv2.line(frame, knee, ankle, YELLOW, 4, cv2.LINE_AA)
-    draw_text(frame, f"{value:.0f} deg", (knee[0] + 12, knee[1]))
+    draw_joint_angle(frame, points, KNEE[side], value)
 
 
 def draw_text(frame, text, position):

@@ -1,7 +1,11 @@
-"""Stage 1: schelet si unghiul genunchiului, din camera sau dintr-un clip.
+"""Stage 3: numararea repetarilor pentru genuflexiuni, flotari si flexii de biceps, din camera sau dintr-un clip.
 
-    python app.py                        camera
-    python app.py videos/clip.mp4        clip
+    python app.py                                   camera, genuflexiuni
+    python app.py --exercise flotari                camera, flotari
+    python app.py videos/clip.mp4 -e flexii         clip, flexii de biceps
+    python app.py --down 90 --up 160                alte praguri pentru starile "jos" si "sus"
+
+In fereastra: 1 = genuflexiuni, 2 = flotari, 3 = flexii de biceps, q = iesire.
 """
 import argparse
 import csv
@@ -15,13 +19,16 @@ import matplotlib
 matplotlib.use("Agg")  # graficul se salveaza, nu se afiseaza
 import matplotlib.pyplot as plt
 
-from drawing import draw_knee_angle, draw_points, draw_skeleton, draw_text
+from counter import RepCounter, Smoother
+from drawing import draw_joint_angle, draw_points, draw_skeleton, draw_text
+from exercises import DEFAULT, EXERCISES, by_hotkey
 from geometry import angle
 from pose_detector import KNEE, PoseDetector
 
 MIN_VISIBILITY = 0.5
 MAX_SIZE = 960  # latura maxima a cadrului procesat, in pixeli
-WINDOW = "Contor exercitii - stage 1 (q = iesire)"
+WINDOW = "Contor exercitii - " + ", ".join(f"{e.hotkey} = {e.name.lower()}" for e in EXERCISES.values()) + ", q = iesire"
+SMOOTH_WINDOW = 5  # cadre in media mobila (~0,17 s la 30 FPS)
 
 
 def resize(frame):
@@ -32,37 +39,43 @@ def resize(frame):
     return cv2.resize(frame, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA)
 
 
-def knee_angle(points, side):
-    """Unghiul genunchiului sau None, daca un punct nu se vede destul de bine."""
-    leg = points[list(KNEE[side])]
-    if leg[:, 2].min() < MIN_VISIBILITY:
+def joint_angle(points, indices):
+    """Unghiul din varful celor 3 puncte sau None, daca un punct nu se vede destul de bine."""
+    joint = points[list(indices)]
+    if joint[:, 2].min() < MIN_VISIBILITY:
         return None
-    value = angle(*leg[:, :2])
+    value = angle(*joint[:, :2])
     return None if math.isnan(value) else value
 
 
-class Recorder:
-    """Retine masuratorile si cadrele cu unghiul minim si maxim, pe fiecare picior."""
+def knee_angle(points, side):
+    """Unghiul genunchiului sau None, daca un punct nu se vede destul de bine."""
+    return joint_angle(points, KNEE[side])
 
-    def __init__(self):
+
+class Recorder:
+    """Retine masuratorile unei articulatii si cadrele cu unghiul minim si maxim, pe fiecare parte."""
+
+    def __init__(self, joint=KNEE, joint_name="genunchiului"):
+        self.joint, self.joint_name = joint, joint_name
         self.times = []
-        self.angles = {side: [] for side in KNEE}
-        self.visibility = {side: 0.0 for side in KNEE}
-        self.lowest = {side: None for side in KNEE}
-        self.highest = {side: None for side in KNEE}
+        self.angles = {side: [] for side in joint}
+        self.visibility = {side: 0.0 for side in joint}
+        self.lowest = {side: None for side in joint}
+        self.highest = {side: None for side in joint}
 
     @property
     def side(self):
-        """Piciorul vazut cel mai bine pana acum (din lateral, celalalt e acoperit)."""
+        """Partea vazuta cel mai bine pana acum (din lateral, cealalta e acoperita)."""
         return max(self.visibility, key=self.visibility.get)
 
     def add(self, seconds, frame, points):
         self.times.append(seconds)
-        for side in KNEE:
-            value = None if points is None else knee_angle(points, side)
+        for side, indices in self.joint.items():
+            value = None if points is None else joint_angle(points, indices)
             self.angles[side].append(value)
             if points is not None:
-                self.visibility[side] += points[list(KNEE[side]), 2].mean()
+                self.visibility[side] += points[list(indices), 2].mean()
             if value is None:
                 continue
             if self.lowest[side] is None or value < self.lowest[side][0]:
@@ -84,7 +97,7 @@ class Recorder:
         for name, (value, frame, points) in (("3a_jos", self.lowest[side]), ("3b_sus", self.highest[side])):
             image = frame.copy()
             draw_skeleton(image, points)
-            draw_knee_angle(image, points, side, value)
+            draw_joint_angle(image, points, self.joint[side], value)
             write(folder / f"{name}.png", image)
         self._save_plot(folder / "4_grafic_unghi.png", side)
         with open(folder / "unghiuri.csv", "w", newline="") as f:
@@ -95,14 +108,14 @@ class Recorder:
         return True
 
     def _save_plot(self, path, side):
-        # None devine NaN: graficul se intrerupe unde piciorul nu se vede
+        # None devine NaN: graficul se intrerupe unde articulatia nu se vede
         values = [math.nan if v is None else v for v in self.angles[side]]
         name = "stâng" if side == "left" else "drept"
         fig, ax = plt.subplots(figsize=(9, 4))
         ax.plot(self.times, values)
         ax.set_xlabel("Timp [s]")
-        ax.set_ylabel("Unghiul genunchiului [°]")
-        ax.set_title(f"Unghiul genunchiului {name} în timp")
+        ax.set_ylabel(f"Unghiul {self.joint_name} [°]")
+        ax.set_title(f"Unghiul {self.joint_name} {name} în timp")
         ax.set_ylim(0, 190)
         ax.grid(alpha=0.3)
         fig.tight_layout()
@@ -110,12 +123,41 @@ class Recorder:
         plt.close(fig)
 
 
+class Session:
+    """Masuratorile si contorul unui exercitiu; fiecare exercitiu selectat isi pastreaza contorul."""
+
+    def __init__(self, exercise, down=None, up=None, smooth=SMOOTH_WINDOW):
+        self.exercise = exercise
+        self.down = exercise.down if down is None else down
+        self.up = exercise.up if up is None else up
+        self.recorder = Recorder(exercise.joint, exercise.joint_name)
+        self.smoother = Smoother(smooth)
+        self.counter = RepCounter(self.down, self.up)
+
+    def add(self, seconds, frame, points):
+        """Adauga cadrul si intoarce unghiul netezit al partii vazute cel mai bine (sau None)."""
+        self.recorder.add(seconds, frame, points)
+        value = self.smoother.add(self.recorder.angles[self.recorder.side][-1])
+        self.counter.update(value)
+        return value
+
+    @property
+    def state_label(self):
+        return self.exercise.labels.get(self.counter.state, "-")
+
+
 def write(path, image):
     if not cv2.imwrite(str(path), image):
         raise OSError(f"Nu pot salva {path}")
 
 
-def run(source, show=True):
+def run(source, show=True, exercise=DEFAULT, down=None, up=None, smooth=SMOOTH_WINDOW, verbose=True):
+    """Proceseaza camera sau clipul si intoarce numarul de repetari ale exercitiului activ la final.
+
+    down/up inlocuiesc pragurile exercitiului de pornire (None = pragurile lui implicite).
+    Cu verbose=False nu afiseaza statisticile si nu salveaza figurile (folosit de evaluate.py).
+    """
+    source = str(source)
     is_camera = source.isdigit()
     if not is_camera and not Path(source).is_file():
         raise SystemExit(f"Clipul nu exista: {source}")
@@ -124,7 +166,8 @@ def run(source, show=True):
         raise SystemExit(f"Nu pot deschide sursa: {source}")
     video_fps = capture.get(cv2.CAP_PROP_FPS) or 30
 
-    recorder = Recorder()
+    session = Session(EXERCISES[exercise], down, up, smooth)
+    sessions = {exercise: session}  # in ordinea in care au fost folosite
     frames = detected = 0
     processing = 0.0  # secunde petrecute in detectie si desenare, fara citire si afisare
     timestamp = -1
@@ -148,15 +191,23 @@ def run(source, show=True):
                 processing += time.perf_counter() - begin
                 frames += 1
 
-                recorder.add(seconds, frame, points)
-                value = recorder.angles[recorder.side][-1]
+                value = session.add(seconds, frame, points)
                 if value is not None:
-                    draw_knee_angle(output, points, recorder.side, value)
+                    draw_joint_angle(output, points, session.exercise.joint[session.recorder.side], value)
                 draw_text(output, f"FPS: {frames / processing:.0f}", (10, 30))
+                draw_text(output, f"Exercitiu: {session.exercise.name}", (10, 65))
+                draw_text(output, f"Repetari: {session.counter.count}", (10, 100))
+                draw_text(output, f"Stare: {session.state_label}", (10, 135))
                 if show:
                     cv2.imshow(WINDOW, output)
-                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                    key = cv2.waitKey(1) & 0xFF
+                    if key == ord("q"):
                         break
+                    chosen = by_hotkey(key)
+                    if chosen is not None and chosen.key != session.exercise.key:
+                        if chosen.key not in sessions:
+                            sessions[chosen.key] = Session(chosen, smooth=smooth)
+                        session = sessions[chosen.key]
     finally:
         capture.release()
         if show:
@@ -164,21 +215,48 @@ def run(source, show=True):
 
     if frames == 0:
         raise SystemExit("Nu am citit niciun cadru.")
+    if not verbose:
+        return session.counter.count
     print(f"Cadre: {frames}, cu persoana detectata: {detected} ({100 * detected / frames:.0f}%)")
     print(f"Viteza de procesare: {frames / processing:.1f} FPS ({1000 * processing / frames:.1f} ms/cadru)")
-    values = [v for v in recorder.angles[recorder.side] if v is not None]
-    print(f"Cadre cu unghi masurat: {len(values)}")
-    folder = Path(__file__).parent / "results" / ("camera" if is_camera else Path(source).stem)
-    if recorder.save(folder):
-        print(f"Unghi minim {min(values):.1f}, maxim {max(values):.1f} grade (piciorul: {recorder.side})")
-        print(f"Figuri salvate in {folder}")
-    else:
-        print("Piciorul nu s-a vazut destul de bine, nu am ce figuri sa salvez.")
+    base = Path(__file__).parent / "results" / ("camera" if is_camera else Path(source).stem)
+    for s in sessions.values():
+        recorder = s.recorder
+        values = [v for v in recorder.angles[recorder.side] if v is not None]
+        print(f"\n{s.exercise.name}: {s.counter.count} repetari "
+              f"(praguri: jos <= {s.down:g}, sus >= {s.up:g} grade; cadre cu unghi masurat: {len(values)})")
+        folder = base / s.exercise.key
+        if recorder.save(folder):
+            side = "stanga" if recorder.side == "left" else "dreapta"
+            print(f"  Unghi minim {min(values):.1f}, maxim {max(values):.1f} grade (partea {side})")
+            print(f"  Figuri salvate in {folder}")
+        else:
+            print("  Articulatia nu s-a vazut destul de bine, nu am ce figuri sa salvez.")
+    return session.counter.count
+
+
+def add_threshold_arguments(parser):
+    """Optiunile comune pentru app.py si evaluate.py."""
+    parser.add_argument("--down", type=float, help="pragul starii 'jos' (implicit: al exercitiului)")
+    parser.add_argument("--up", type=float, help="pragul starii 'sus' (implicit: al exercitiului)")
+    parser.add_argument("--smooth", type=int, default=SMOOTH_WINDOW, help=f"cadre in media mobila (implicit {SMOOTH_WINDOW})")
+
+
+def check_thresholds(parser, args, exercise):
+    down = EXERCISES[exercise].down if args.down is None else args.down
+    up = EXERCISES[exercise].up if args.up is None else args.up
+    if down >= up:
+        parser.error(f"pragul de jos ({down:g}) trebuie sa fie mai mic decat cel de sus ({up:g})")
+    if args.smooth < 1:
+        parser.error("--smooth trebuie sa fie cel putin 1")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Stage 1: schelet si unghiul genunchiului")
+    parser = argparse.ArgumentParser(description="Numararea repetarilor: genuflexiuni, flotari, flexii de biceps")
     parser.add_argument("source", nargs="?", default="0", help="numarul camerei (implicit 0) sau calea clipului")
+    parser.add_argument("-e", "--exercise", choices=EXERCISES, default=DEFAULT, help=f"exercitiul de pornire (implicit {DEFAULT})")
     parser.add_argument("--no-display", action="store_true", help="proceseaza fara fereastra")
+    add_threshold_arguments(parser)
     args = parser.parse_args()
-    run(args.source, show=not args.no_display)
+    check_thresholds(parser, args, args.exercise)
+    run(args.source, show=not args.no_display, exercise=args.exercise, down=args.down, up=args.up, smooth=args.smooth)
