@@ -8,6 +8,8 @@ MODEL_PATH = Path(__file__).parent / "pose_landmarker_full.task"
 
 # Indicii MediaPipe: (sold, genunchi, glezna)
 KNEE = {"left": (23, 25, 27), "right": (24, 26, 28)}
+# Indicii MediaPipe: (umar, cot, incheietura)
+ELBOW = {"left": (11, 13, 15), "right": (12, 14, 16)}
 
 # Perechile de puncte unite la desenarea scheletului (fara fata si degete)
 CONNECTIONS = [

@@ -1,6 +1,13 @@
 .venv/
 __pycache__/
 .pytest_cache/
-videos/
+videos/*
+!videos/adnotari.csv
 results/
 *.task
+.coverage
+opencv/OpenCV/
+opencv/x64/
+opencv/.vs/
+*.vcxproj.user
+opencv/ContorOpenCV/
