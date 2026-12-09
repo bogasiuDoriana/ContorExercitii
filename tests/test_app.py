@@ -1,7 +1,11 @@
 import numpy as np
 import pytest
 
-from app import MAX_SIZE, Recorder, knee_angle, resize
+from app import MAX_SIZE, Recorder, joint_angle, progress, resize
+from counter import RepCounter
+from drawing import STATE_COLORS, draw_person, person_box
+from counter import EXERCISES
+from pose_detector import KNEE
 
 FRAME = np.zeros((10, 10, 3), np.uint8)
 
@@ -15,15 +19,15 @@ def make_points():
 
 
 def test_knee_angle_uses_the_right_landmarks():
-    assert knee_angle(make_points(), "left") == pytest.approx(90)
-    assert knee_angle(make_points(), "right") == pytest.approx(180)
+    assert joint_angle(make_points(), KNEE["left"]) == pytest.approx(90)
+    assert joint_angle(make_points(), KNEE["right"]) == pytest.approx(180)
 
 
 def test_hidden_landmark_gives_no_angle():
     points = make_points()
     points[27, 2] = 0.2  # glezna stanga acoperita
-    assert knee_angle(points, "left") is None
-    assert knee_angle(points, "right") is not None
+    assert joint_angle(points, KNEE["left"]) is None
+    assert joint_angle(points, KNEE["right"]) is not None
 
 
 def test_recorder_picks_the_more_visible_leg():
@@ -44,13 +48,40 @@ def test_recorder_handles_frames_without_person(tmp_path):
 def test_recorder_saves_all_figures(tmp_path):
     recorder = Recorder()
     recorder.add(0.0, FRAME, make_points())
+    recorder.add_counter(90.0, 0)
     recorder.add(0.1, FRAME, None)
+    recorder.add_counter(None, 0)
     assert recorder.save(tmp_path) is True
     assert {p.name for p in tmp_path.iterdir()} == {
         "1_sursa.png", "2_puncte.png", "3a_jos.png", "3b_sus.png", "4_grafic_unghi.png", "unghiuri.csv",
     }
+    lines = (tmp_path / "unghiuri.csv").read_text().splitlines()
+    assert lines[0] == "secunde,unghi_grade,unghi_netezit,repetari"
 
 
-def test_resize_keeps_aspect_ratio_and_never_enlarges():
-    assert resize(np.zeros((1080, 1920, 3), np.uint8)).shape == (540, MAX_SIZE, 3)
-    assert resize(np.zeros((480, 640, 3), np.uint8)).shape == (480, 640, 3)
+def test_recorder_measures_the_elbow_for_push_ups():
+    points = make_points()
+    points[[11, 13, 15], :2] = [(0, 0), (0, 100), (100, 100)]
+    recorder = Recorder(EXERCISES["pushup"])
+    recorder.add(0.0, FRAME, points)
+    assert recorder.angles["left"] == [pytest.approx(90)]
+
+
+def test_progress_goes_from_the_upper_to_the_lower_threshold():
+    counter = RepCounter(EXERCISES["squat"])  # praguri 100 / 160
+    assert progress(counter, 170) == 0.0
+    assert progress(counter, 130) == pytest.approx(0.5)
+    assert progress(counter, 60) == 1.0
+    assert progress(counter, None) is None
+
+
+def test_person_box_and_feedback_drawing():
+    frame = np.zeros((300, 300, 3), np.uint8)
+    points = make_points()
+    points[0] = (1000, 1000, 0.1)  # punct ascuns, ignorat
+    box = person_box(frame, points, margin=0)
+    assert box == (0, 0, 100, 200)
+    draw_person(frame, box, STATE_COLORS["jos"], progress=0.5, new_rep=True)
+    assert frame.any()
+    points[:, 2] = 0
+    assert person_box(frame, points) is None

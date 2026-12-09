@@ -1,6 +1,15 @@
 .venv/
 __pycache__/
 .pytest_cache/
-videos/
+videos/*
+!videos/adnotari.csv
 results/
 *.task
+.coverage
+# OpenCV: pe GitHub doar include, lib si dll pentru Release; varianta Debug (123 MB) depaseste limita GitHub
+opencv/OpenCV/dll/Debug/
+opencv/OpenCV/lib/opencv_world490d.lib
+opencv/x64/
+opencv/.vs/
+*.vcxproj.user
+opencv/ContorOpenCV/
