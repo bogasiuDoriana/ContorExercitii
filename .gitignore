@@ -6,7 +6,9 @@ videos/*
 results/
 *.task
 .coverage
-opencv/OpenCV/
+# OpenCV: pe GitHub doar include, lib si dll pentru Release; varianta Debug (123 MB) depaseste limita GitHub
+opencv/OpenCV/dll/Debug/
+opencv/OpenCV/lib/opencv_world490d.lib
 opencv/x64/
 opencv/.vs/
 *.vcxproj.user
