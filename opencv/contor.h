@@ -58,6 +58,24 @@ private:
 };
 const char* directionName(float vy);
 
+// Contor de repetari doar din fluxul optic (fara schelet / Python).
+// Viteza verticala vy se aduna in timp: obtinem cat a coborat / urcat zona in miscare.
+// Fiecare deplasare de cel putin AMPLITUDE * inaltimea imaginii, intr-un sens, urmata de una in
+// sens opus, e o "jumatate" de repetare (coborare sau urcare); doua jumatati = o repetare.
+// Nu depinde de exercitiu: genuflexiuni / flotari (jos-sus) sau flexii (sus-jos) se numara la fel.
+class FlowRepCounter {
+public:
+	static constexpr double AMPLITUDE = 0.08;	// fractiune din inaltimea imaginii micsorate
+	// vy in pixeli/cadru ai imaginii micsorate (FlowEstimator), height = inaltimea ei
+	int update(float vy, int height);
+	int reps = 0;			// repetari complete
+	int halves = 0;			// deplasari mari terminate (coborari + urcari)
+	int dir = 0;			// sensul deplasarii curente: +1 in jos, -1 in sus, 0 inca necunoscut
+	double pos = 0;			// deplasarea verticala cumulata, in pixeli (+ = in jos)
+private:
+	double extreme = 0;		// cel mai jos / cel mai sus punct al deplasarii curente
+};
+
 // ---- L10 + L11: detectia persoanei cu Haar ----
 struct Person { Rect r; double cf; };
 struct Element { Point center; int clasa; int cluster; Rect r; };	// cluster = -1: neatribuit
@@ -77,6 +95,7 @@ vector<Person> GroupL11(const vector<Rect>& fb, const vector<Rect>& ub, const ve
 // ---- module (comenzi) ----
 void L5_Miscare(const string& video, bool show);
 void L7_FluxOptic(const string& video, bool show);
+void L7_ContorFlux(const string& video, bool show);
 void L10_L11_Haar(const string& video, bool show, int step = 5);
 void L11_PraguriMBSAS(const string& csvPath, bool show);
 void Live(const string& video, bool show);

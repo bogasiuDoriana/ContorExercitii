@@ -7,6 +7,7 @@
 //   opencv\x64\Release\ContorOpenCV.exe haar    videos\clip.mp4             L10 + L11
 //   opencv\x64\Release\ContorOpenCV.exe praguri results\clip\unghiuri.csv   L11 (MBSAS)
 //   opencv\x64\Release\ContorOpenCV.exe live    videos\clip.mp4             toate peste clip + contorul
+//   opencv\x64\Release\ContorOpenCV.exe contor  videos\clip.mp4             L7: repetari doar din fluxul optic
 // Optiunea --fara-afisare (la final) proceseaza fara ferestre.
 #include "contor.h"
 
@@ -15,7 +16,7 @@
 
 static void usage()
 {
-	printf("Utilizare: ContorOpenCV.exe <miscare|flux|haar|praguri|live> <fisier> [--fara-afisare]\n");
+	printf("Utilizare: ContorOpenCV.exe <miscare|flux|haar|praguri|live|contor> <fisier> [--fara-afisare]\n");
 }
 
 static bool runCommand(const string& cmd, const string& file, bool show)
@@ -25,6 +26,7 @@ static bool runCommand(const string& cmd, const string& file, bool show)
 	else if (cmd == "haar") L10_L11_Haar(file, show);
 	else if (cmd == "praguri") L11_PraguriMBSAS(file, show);
 	else if (cmd == "live") Live(file, show);
+	else if (cmd == "contor") L7_ContorFlux(file, show);
 	else return false;
 	return true;
 }
@@ -46,7 +48,7 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
-	const char* commands[] = { "", "miscare", "flux", "haar", "praguri", "live" };
+	const char* commands[] = { "", "miscare", "flux", "haar", "praguri", "live", "contor" };
 	for (;;)
 	{
 		printf("\nContor exercitii - partea OpenCV\n");
@@ -55,11 +57,12 @@ int main(int argc, char** argv)
 		printf(" 3 - L10 + L11: Detectia persoanei cu Haar (validare L10 / clustering MBSAS)\n");
 		printf(" 4 - L11: Praguri contor din unghiuri.csv (MBSAS)\n");
 		printf(" 5 - Live: toate prelucrarile peste clip + contorul (dupa python app.py)\n");
+		printf(" 6 - L7: Contor de repetari doar din fluxul optic (fara Python)\n");
 		printf(" 0 - Iesire\n\nOptiune: ");
 		int op = -1;
 		if (!(cin >> op) || op == 0)
 			break;
-		if (op < 1 || op > 5)
+		if (op < 1 || op > 6)
 			continue;
 		printf(op == 4 ? "Calea catre unghiuri.csv: " : "Calea clipului: ");
 		string file;

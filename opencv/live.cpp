@@ -60,6 +60,7 @@ void Live(const string& video, bool show)
 	bool haarOk = haar.load();
 	MotionDetector motion;
 	FlowEstimator flowEst;
+	FlowRepCounter flowCounter;
 	VideoWriter writer;
 	const Scalar CYAN(255, 255, 0), YELLOW(0, 255, 255), GREEN(0, 220, 0), WHITE(255, 255, 255), RED(0, 0, 255);
 
@@ -86,6 +87,8 @@ void Live(const string& video, bool show)
 
 		// L7: sagetile fluxului optic (pe o grila), marite de 4 ori ca sa se vada
 		float vy = flowEst.update(frame);
+		if (!flowEst.flow.empty())
+			flowCounter.update(vy, flowEst.flow.rows);
 		if (!flowEst.flow.empty()) {
 			double inv = 1.0 / flowEst.scale;
 			for (int i = 4; i < flowEst.flow.rows; i += 6)
@@ -122,6 +125,7 @@ void Live(const string& video, bool show)
 			if (!counter[frameNum].angle.empty())
 				lines.push_back({ format("Unghi: %.0f deg", stod(counter[frameNum].angle)), WHITE });
 		}
+		lines.push_back({ format("Repetari flux optic (L7): %d", flowCounter.reps), YELLOW });
 		lines.push_back({ string("Miscare (L7): ") + directionName(vy), YELLOW });
 		lines.push_back({ motion.paused ? string("PAUZA (L5)") : format("Pixeli in miscare (L5): %.1f%%", 100 * motion.fraction),
 			motion.paused ? RED : CYAN });

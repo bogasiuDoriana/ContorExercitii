@@ -4,6 +4,7 @@
 #include "contor.h"
 
 #include <fstream>
+#include <sstream>
 
 float FlowEstimator::update(const Mat& frame)
 {
@@ -43,6 +44,107 @@ float FlowEstimator::update(const Mat& frame)
 const char* directionName(float vy)
 {
 	return vy > FlowEstimator::MIN_VEL ? "coboara" : (vy < -FlowEstimator::MIN_VEL ? "urca" : "-");
+}
+
+int FlowRepCounter::update(float vy, int height)
+{
+	pos += vy;
+	double amplitude = AMPLITUDE * height;
+	// histerezis: sensul se schimba doar dupa o intoarcere de cel putin `amplitude` pixeli,
+	// ca tremuratul si zgomotul fluxului sa nu numere repetari
+	// O jumatate de repetare se numara cand deplasarea intr-un sens nou atinge `amplitude`; astfel
+	// ultima urcare (sau coborare) se numara si daca persoana ramane apoi nemiscata.
+	if (dir == 0) {
+		if (fabs(pos - extreme) >= amplitude) {
+			dir = pos > extreme ? 1 : -1;
+			halves++;
+			extreme = pos;
+		}
+	}
+	else if ((pos - extreme) * dir > 0) {
+		extreme = pos;			// continua in acelasi sens
+	}
+	else if (fabs(pos - extreme) >= amplitude) {
+		dir = -dir;				// intoarcere
+		halves++;
+		extreme = pos;
+	}
+	reps = halves / 2;
+	return reps;
+}
+
+// Numarul final de repetari numarat de Python (ultima valoare din coloana "repetari"), sau -1
+static int pythonReps(const string& csvPath)
+{
+	ifstream f(csvPath);
+	string line, cell, last;
+	if (!getline(f, line))
+		return -1;
+	int col = -1, index = 0;
+	stringstream header(line);
+	for (; getline(header, cell, ','); index++)
+		if (cell == "repetari") col = index;
+	if (col < 0)
+		return -1;
+	while (getline(f, line)) {
+		stringstream ss(line);
+		for (int i = 0; getline(ss, cell, ','); i++)
+			if (i == col && !cell.empty()) last = cell;
+	}
+	return last.empty() ? -1 : stoi(last);
+}
+
+// Contor de repetari doar din fluxul optic (L7), fara Python.
+// Iesire: results/<clip>/contor_flux.csv (secunde, viteza, deplasare, repetari)
+void L7_ContorFlux(const string& video, bool show)
+{
+	VideoCapture cap = openVideo(video);
+	double fps = cap.get(CAP_PROP_FPS);
+	if (fps <= 0) fps = 30;
+	string folder = resultsFolder(video);
+
+	ofstream csv(folder + "/contor_flux.csv");
+	csv << "secunde,viteza_verticala,deplasare,repetari\n";
+
+	FlowEstimator estimator;
+	FlowRepCounter counter;
+	Mat frame;
+	int frameNum = -1;
+	for (;;)
+	{
+		cap >> frame;
+		if (frame.empty())
+			break;
+		++frameNum;
+		float vy = estimator.update(frame);
+		if (estimator.flow.empty())
+			continue;
+		int before = counter.reps;
+		counter.update(vy, estimator.flow.rows);
+		csv << format("%.3f,%.3f,%.1f,%d\n", frameNum / fps, vy, counter.pos, counter.reps);
+
+		if (show)
+		{
+			Mat out = resizeFrame(frame);
+			Scalar color = counter.reps > before ? Scalar(0, 255, 0) : Scalar(255, 255, 255);
+			putText(out, format("Repetari (flux optic): %d", counter.reps), Point(10, 35), FONT_HERSHEY_SIMPLEX,
+				0.9, Scalar(0, 0, 0), 5, LINE_AA);
+			putText(out, format("Repetari (flux optic): %d", counter.reps), Point(10, 35), FONT_HERSHEY_SIMPLEX,
+				0.9, color, 2, LINE_AA);
+			putText(out, format("Miscare: %s", directionName(vy)), Point(10, 70), FONT_HERSHEY_SIMPLEX,
+				0.8, Scalar(0, 255, 255), 2, LINE_AA);
+			imshow("Contor pe flux optic (ESC = iesire)", out);
+			if (waitKey(1) == 27)
+				break;
+		}
+	}
+	if (show)
+		destroyAllWindows();
+	printf("Cadre: %d\nRepetari numarate din fluxul optic: %d\n", frameNum + 1, counter.reps);
+	int py = pythonReps(folder + "/unghiuri.csv");
+	if (py >= 0)
+		printf("Repetari numarate de Python (unghiul articulatiei): %d\n", py);
+	printf("Detalii in %s/contor_flux.csv\n", folder.c_str());
 }
 
 // Codificare HSV: nuanta = directia, luminozitatea = viteza
