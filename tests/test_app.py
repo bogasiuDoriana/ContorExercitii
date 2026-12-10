@@ -75,6 +75,33 @@ def test_progress_goes_from_the_upper_to_the_lower_threshold():
     assert progress(counter, None) is None
 
 
+def test_curl_counter_gets_both_arms_and_shows_them():
+    from app import panel_lines, update_counter
+    from counter import make_counter
+
+    points = make_points()
+    points[[11, 13, 15], :2] = [(0, 0), (0, 100), (100, 100)]  # cot stang la 90 de grade
+    points[[12, 14, 16], :2] = [(0, 0), (0, 100), (0, 200)]  # cot drept intins
+    exercise = EXERCISES["curl"]
+    recorder, counter = Recorder(exercise), make_counter(exercise)
+    recorder.add(0.0, FRAME, points)
+    smoothed, deepest = update_counter(counter, recorder, 0.0)
+    assert deepest == pytest.approx(90)
+    assert smoothed in (pytest.approx(90), pytest.approx(180))
+    assert "Stanga: 0  Dreapta: 0" in panel_lines(counter, 30)
+
+
+def test_single_side_counter_in_the_panel():
+    from app import panel_lines, update_counter
+    from counter import make_counter
+
+    recorder, counter = Recorder(), make_counter(EXERCISES["squat"])
+    recorder.add(0.0, FRAME, make_points())
+    smoothed, deepest = update_counter(counter, recorder, 0.0)
+    assert smoothed == deepest
+    assert not any(line.startswith("Stanga") for line in panel_lines(counter, 30))
+
+
 def test_person_box_and_feedback_drawing():
     frame = np.zeros((300, 300, 3), np.uint8)
     points = make_points()

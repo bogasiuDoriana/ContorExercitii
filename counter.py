@@ -16,12 +16,13 @@ class Exercise:
     joint_name: str
     down: float  # sub acest unghi miscarea a ajuns "jos"
     up: float  # peste acest unghi miscarea a revenit "sus"
+    both_sides: bool = False  # True: fiecare parte se misca separat si se numara separat (ex. flexii alternative)
 
 
 EXERCISES = {
     "squat": Exercise("Genuflexiuni", KNEE, "genunchiului", down=100, up=160),
     "pushup": Exercise("Flotari", ELBOW, "cotului", down=100, up=150),
-    "curl": Exercise("Flexii biceps", ELBOW, "cotului", down=60, up=140),
+    "curl": Exercise("Flexii biceps", ELBOW, "cotului", down=60, up=140, both_sides=True),
 }
 
 
@@ -51,3 +52,60 @@ class RepCounter:
             self.state = "sus"
             self.count += 1
         return value
+
+
+class BothSidesCounter:
+    """Cate un RepCounter pentru fiecare parte a corpului (ex. mana stanga si mana dreapta).
+
+    Flexii alternative: repetarile celor doua maini se aduna.
+    Flexii simultane (ambele maini odata): doua repetari pe parti diferite care au inceput (au trecut
+    in "jos") si s-au terminat (au revenit "sus") la cel mult TOGETHER secunde una de alta sunt aceeasi
+    repetare si se numara o singura data. Nu ajunge sa se termine odata: o mana poate reveni tarziu
+    (bratul nu se intinde destul) exact cand cealalta isi termina repetarea.
+    """
+    TOGETHER = 0.5  # secunde
+
+    def __init__(self, exercise, thresholds=None):
+        self.exercise = exercise
+        self.sides = {side: RepCounter(exercise, thresholds) for side in exercise.joint}
+        first = next(iter(self.sides.values()))
+        self.down, self.up = first.down, first.up
+        self.count = 0
+        self._went_down = {side: None for side in self.sides}  # cand a trecut fiecare parte in "jos"
+        self._last = None  # (inceput, sfarsit, partea) ultimei repetari numarate, daca poate avea pereche
+
+    @property
+    def state(self):
+        """"jos" cat timp cel putin o parte e jos."""
+        return "jos" if any(c.state == "jos" for c in self.sides.values()) else "sus"
+
+    def counts(self):
+        """Repetarile terminate de fiecare parte, {"left": n, "right": m}."""
+        return {side: c.count for side, c in self.sides.items()}
+
+    def update(self, angles, seconds):
+        """angles = {"left": unghi sau None, "right": ...}; intoarce unghiurile netezite, pe parti."""
+        smoothed = {}
+        for side, counter in self.sides.items():
+            before_count, before_state = counter.count, counter.state
+            smoothed[side] = counter.update(angles.get(side))
+            if before_state == "sus" and counter.state == "jos":
+                self._went_down[side] = seconds
+            if counter.count == before_count:
+                continue
+            start = self._went_down[side]
+            last = self._last
+            if (last is not None and last[2] != side and seconds - last[1] <= self.TOGETHER
+                    and start is not None and abs(start - last[0]) <= self.TOGETHER):
+                self._last = None  # perechea repetarii de pe cealalta parte: deja numarata
+            else:
+                self.count += 1
+                self._last = (start, seconds, side)
+        return smoothed
+
+
+def make_counter(exercise, thresholds=None):
+    """Contorul potrivit exercitiului: pe ambele parti sau pe o singura parte."""
+    if exercise.both_sides:
+        return BothSidesCounter(exercise, thresholds)
+    return RepCounter(exercise, thresholds)

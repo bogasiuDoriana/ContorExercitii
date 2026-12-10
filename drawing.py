@@ -61,8 +61,10 @@ def draw_person(frame, box, color, progress=None, new_rep=False):
 def draw_panel(frame, lines):
     """Panou semi-transparent in coltul stanga-sus, cu cate un rand de text."""
     height = 12 + 30 * len(lines)
+    text_width = max(cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 4)[0][0] for line in lines)
+    width = max(330, text_width + 20)
     overlay = frame.copy()
-    cv2.rectangle(overlay, (0, 0), (330, height), BLACK, -1)
+    cv2.rectangle(overlay, (0, 0), (width, height), BLACK, -1)
     cv2.addWeighted(overlay, 0.5, frame, 0.5, 0, frame)
     for i, line in enumerate(lines):
         draw_text(frame, line, (10, 30 + 30 * i))

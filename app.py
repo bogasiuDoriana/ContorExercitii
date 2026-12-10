@@ -18,7 +18,7 @@ import matplotlib
 matplotlib.use("Agg")  # graficele se salveaza, nu se afiseaza
 import matplotlib.pyplot as plt
 
-from counter import EXERCISES, RepCounter
+from counter import EXERCISES, BothSidesCounter, make_counter
 from drawing import STATE_COLORS, draw_joint_angle, draw_panel, draw_person, draw_points, draw_skeleton, person_box
 from geometry import angle
 
@@ -43,6 +43,31 @@ def progress(counter, value):
     if value is None:
         return None
     return min(max((counter.up - value) / (counter.up - counter.down), 0.0), 1.0)
+
+
+def update_counter(counter, recorder, seconds):
+    """Da contorului unghiurile ultimului cadru; intoarce (unghiul netezit al partii urmarite,
+    unghiul cel mai indoit dintre parti, pentru bara de progres)."""
+    side = recorder.side
+    if isinstance(counter, BothSidesCounter):
+        smoothed = counter.update({s: recorder.angles[s][-1] for s in counter.sides}, seconds)
+        values = [v for v in smoothed.values() if v is not None]
+        return smoothed[side], (min(values) if values else None)
+    value = counter.update(recorder.angles[side][-1])
+    return value, value
+
+
+def panel_lines(counter, fps):
+    lines = [counter.exercise.name, f"Repetari: {counter.count}"]
+    if isinstance(counter, BothSidesCounter):
+        counts = counter.counts()
+        lines.append(f"Stanga: {counts['left']}  Dreapta: {counts['right']}")
+    lines += [
+        f"Stare: {counter.state}",
+        f"Praguri: {counter.down:.0f} / {counter.up:.0f} deg",
+        f"FPS: {fps:.0f}",
+    ]
+    return lines
 
 
 def joint_angle(points, landmarks):
@@ -156,7 +181,7 @@ def run(source, exercise="squat", show=True, save=True, thresholds=None, verbose
         raise SystemExit(f"Nu pot deschide sursa: {source}")
     video_fps = capture.get(cv2.CAP_PROP_FPS) or 30
 
-    counter = RepCounter(EXERCISES[exercise], thresholds)
+    counter = make_counter(EXERCISES[exercise], thresholds)
     recorder = Recorder(EXERCISES[exercise])
     frames = detected = 0
     processing = 0.0  # secunde petrecute in procesare, fara citire si afisare
@@ -177,9 +202,8 @@ def run(source, exercise="squat", show=True, save=True, thresholds=None, verbose
                 points = detector.detect(frame, timestamp)
                 recorder.add(seconds, frame, points)
                 side = recorder.side
-                raw = recorder.angles[side][-1]
                 previous_count = counter.count
-                smoothed = counter.update(raw)
+                smoothed, deepest = update_counter(counter, recorder, seconds)
                 if counter.count > previous_count:
                     flash_until = seconds + FLASH_SECONDS
                 output = frame.copy()
@@ -188,21 +212,19 @@ def run(source, exercise="squat", show=True, save=True, thresholds=None, verbose
                     color = STATE_COLORS[counter.state]
                     box = person_box(output, points)
                     if box is not None:
-                        draw_person(output, box, color, progress(counter, smoothed), seconds < flash_until)
+                        draw_person(output, box, color, progress(counter, deepest), seconds < flash_until)
                     draw_skeleton(output, points, color)
-                    if raw is not None:
-                        draw_joint_angle(output, points, counter.exercise.joint[side], raw)
+                    # pe ambele parti, daca se numara separat; altfel doar pe partea urmarita
+                    shown = counter.sides if isinstance(counter, BothSidesCounter) else [side]
+                    for s in shown:
+                        raw = recorder.angles[s][-1]
+                        if raw is not None:
+                            draw_joint_angle(output, points, counter.exercise.joint[s], raw)
                 processing += time.perf_counter() - begin
                 frames += 1
                 recorder.add_counter(smoothed, counter.count)
 
-                draw_panel(output, [
-                    counter.exercise.name,
-                    f"Repetari: {counter.count}",
-                    f"Stare: {counter.state}",
-                    f"Praguri: {counter.down:.0f} / {counter.up:.0f} deg",
-                    f"FPS: {frames / processing:.0f}",
-                ])
+                draw_panel(output, panel_lines(counter, frames / processing))
                 if show:
                     cv2.imshow(WINDOW, output)
                     key = cv2.waitKey(1) & 0xFF
@@ -211,7 +233,7 @@ def run(source, exercise="squat", show=True, save=True, thresholds=None, verbose
                     if key in KEYS or key == ord("r"):
                         exercise = KEYS.get(key, exercise)
                         # pragurile din linia de comanda sunt doar pentru exercitiul initial
-                        counter = RepCounter(EXERCISES[exercise])
+                        counter = make_counter(EXERCISES[exercise])
                         recorder = Recorder(EXERCISES[exercise])
     finally:
         capture.release()
@@ -225,6 +247,10 @@ def run(source, exercise="squat", show=True, save=True, thresholds=None, verbose
         print(f"Viteza de procesare: {frames / processing:.1f} FPS ({1000 * processing / frames:.1f} ms/cadru)")
         print(f"Exercitiu: {counter.exercise.name}, repetari: {counter.count} "
               f"(praguri {counter.down:.0f} / {counter.up:.0f} grade)")
+        if isinstance(counter, BothSidesCounter):
+            counts = counter.counts()
+            print(f"Pe parti: stanga {counts['left']}, dreapta {counts['right']} "
+                  f"(repetarile simultane ale celor doua parti se numara o data)")
     if save:
         folder = RESULTS / ("camera" if is_camera else Path(source).stem)
         if recorder.save(folder):
