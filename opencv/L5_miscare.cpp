@@ -50,6 +50,8 @@ void L5_Miscare(const string& video, bool show)
 	VideoCapture cap = openVideo(video);
 	double fps = cap.get(CAP_PROP_FPS);
 	if (fps <= 0) fps = 30;
+	bool camera = isCamera(video);
+	int64 start = getTickCount();
 	string folder = resultsFolder(video);
 
 	MotionDetector motion;
@@ -68,7 +70,7 @@ void L5_Miscare(const string& video, bool show)
 			break;
 		++frameNum;
 		frame = resizeFrame(frame);
-		double seconds = frameNum / fps;
+		double seconds = elapsedSeconds(camera, frameNum, fps, start);
 
 		double t = (double)getTickCount();
 		Mat mask = motion.update(frame, seconds);

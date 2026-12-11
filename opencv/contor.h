@@ -16,9 +16,13 @@ using namespace std;
 
 // ---- common.cpp ----
 // Folderul de rezultate pentru o sursa: results/<nume_fara_extensie>, relativ la folderul curent.
+bool isCamera(const string& source);	// "0", "1"...: indexul camerei web
+// Secundele scurse: la clip dupa numarul cadrului, la camera dupa ceas (camera da adesea mai putine cadre decat anunta)
+double elapsedSeconds(bool camera, int frameNum, double fps, int64 start);
 string resultsFolder(const string& source);
 // Redimensioneaza cadrul astfel incat latura maxima sa fie cel mult maxSize (ca in app.py).
-Mat resizeFrame(const Mat& frame, int maxSize = 960);
+// INTER_AREA: calitate maxima; INTER_LINEAR: de cateva ori mai rapid (folosit in live)
+Mat resizeFrame(const Mat& frame, int maxSize = 960, int interpolation = INTER_AREA);
 // Deschide clipul; opreste programul cu mesaj daca nu se poate.
 VideoCapture openVideo(const string& path);
 // Scrie imaginea si afiseaza un mesaj de eroare daca nu reuseste.
