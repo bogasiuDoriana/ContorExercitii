@@ -98,7 +98,7 @@ void Live(const string& video, bool show)
 		// L7: sagetile fluxului optic (pe o grila), marite de 4 ori ca sa se vada
 		float vy = flowEst.update(frame);
 		if (!flowEst.flow.empty())
-			flowCounter.update(vy, flowEst.flow.rows);
+			flowCounter.update(vy, flowEst.movingHeight);
 		if (!flowEst.flow.empty()) {
 			double inv = 1.0 / flowEst.scale;
 			for (int i = 4; i < flowEst.flow.rows; i += 6)

@@ -23,17 +23,24 @@ float FlowEstimator::update(const Mat& frame)
 
 	// viteza verticala mediana a pixelilor in miscare + histograma directiilor
 	vector<float> vys;
+	vector<int> rows;		// randul fiecarui pixel in miscare (crescator)
 	for (int i = 0; i < flow.rows; i++)
 		for (int j = 0; j < flow.cols; j++) {
 			Point2f f = flow.at<Point2f>(i, j);
 			if (sqrt(f.x * f.x + f.y * f.y) <= MIN_VEL)
 				continue;
 			vys.push_back(f.y);
+			rows.push_back(i);
 			float dir = atan2(f.y, f.x);		// axa y a imaginii este in jos
 			if (dir < 0) dir += 2 * (float)CV_PI;
 			hist[(int)round(dir / (2 * CV_PI / BINS)) % BINS]++;
 		}
 	vy = 0;
+	movingHeight *= 0.98;
+	if (rows.size() >= 20) {
+		size_t n = rows.size();
+		movingHeight = max(movingHeight, (double)(rows[n * 95 / 100] - rows[n * 5 / 100]));
+	}
 	if (vys.size() >= 20) {
 		nth_element(vys.begin(), vys.begin() + vys.size() / 2, vys.end());
 		vy = vys[vys.size() / 2];
@@ -46,10 +53,10 @@ const char* directionName(float vy)
 	return vy > FlowEstimator::MIN_VEL ? "coboara" : (vy < -FlowEstimator::MIN_VEL ? "urca" : "-");
 }
 
-int FlowRepCounter::update(float vy, int height)
+int FlowRepCounter::update(float vy, double movingHeight)
 {
 	pos += vy;
-	double amplitude = AMPLITUDE * height;
+	amplitude = max(MIN_AMPLITUDE, AMPLITUDE * movingHeight);
 	// histerezis: sensul se schimba doar dupa o intoarcere de cel putin `amplitude` pixeli,
 	// ca tremuratul si zgomotul fluxului sa nu numere repetari
 	// O jumatate de repetare se numara cand deplasarea intr-un sens nou atinge `amplitude`; astfel
@@ -95,7 +102,7 @@ static int pythonReps(const string& csvPath)
 }
 
 // Contor de repetari doar din fluxul optic (L7), fara Python.
-// Iesire: results/<clip>/contor_flux.csv (secunde, viteza, deplasare, repetari)
+// Iesire: results/<clip>/contor_flux.csv (secunde, viteza, deplasare, prag, repetari)
 void L7_ContorFlux(const string& video, bool show)
 {
 	VideoCapture cap = openVideo(video);
@@ -104,7 +111,7 @@ void L7_ContorFlux(const string& video, bool show)
 	string folder = resultsFolder(video);
 
 	ofstream csv(folder + "/contor_flux.csv");
-	csv << "secunde,viteza_verticala,deplasare,repetari\n";
+	csv << "secunde,viteza_verticala,deplasare,prag,repetari\n";
 
 	FlowEstimator estimator;
 	FlowRepCounter counter;
@@ -120,8 +127,8 @@ void L7_ContorFlux(const string& video, bool show)
 		if (estimator.flow.empty())
 			continue;
 		int before = counter.reps;
-		counter.update(vy, estimator.flow.rows);
-		csv << format("%.3f,%.3f,%.1f,%d\n", frameNum / fps, vy, counter.pos, counter.reps);
+		counter.update(vy, estimator.movingHeight);
+		csv << format("%.3f,%.3f,%.1f,%.1f,%d\n", frameNum / fps, vy, counter.pos, counter.amplitude, counter.reps);
 
 		if (show)
 		{

@@ -57,6 +57,9 @@ public:
 	double scale = 1;					// imagine micsorata / cadru
 	float vy = 0;
 	vector<int> hist = vector<int>(BINS, 0);	// histograma directiilor, cumulata
+	// Inaltimea zonei in miscare (percentilele 5-95 ale randurilor pixelilor in miscare), in pixeli
+	// micsorati; tine minte maximul recent (scade cu 2% pe cadru), ca sa nu se strice in pauze.
+	double movingHeight = 0;
 private:
 	Mat prev;
 };
@@ -64,14 +67,18 @@ const char* directionName(float vy);
 
 // Contor de repetari doar din fluxul optic (fara schelet / Python).
 // Viteza verticala vy se aduna in timp: obtinem cat a coborat / urcat zona in miscare.
-// Fiecare deplasare de cel putin AMPLITUDE * inaltimea imaginii, intr-un sens, urmata de una in
-// sens opus, e o "jumatate" de repetare (coborare sau urcare); doua jumatati = o repetare.
+// Fiecare deplasare de cel putin AMPLITUDE * inaltimea zonei in miscare, intr-un sens, urmata de una
+// in sens opus, e o "jumatate" de repetare (coborare sau urcare); doua jumatati = o repetare.
+// Pragul se raporteaza la persoana, nu la imagine: o persoana filmata de departe se misca putini
+// pixeli, dar tot ~15% din propria inaltime.
 // Nu depinde de exercitiu: genuflexiuni / flotari (jos-sus) sau flexii (sus-jos) se numara la fel.
 class FlowRepCounter {
 public:
-	static constexpr double AMPLITUDE = 0.08;	// fractiune din inaltimea imaginii micsorate
-	// vy in pixeli/cadru ai imaginii micsorate (FlowEstimator), height = inaltimea ei
-	int update(float vy, int height);
+	static constexpr double AMPLITUDE = 0.15;	// fractiune din inaltimea zonei in miscare
+	static constexpr double MIN_AMPLITUDE = 2;	// pixeli; pragul minim, ca zgomotul sa nu numere
+	// vy in pixeli/cadru ai imaginii micsorate, movingHeight = FlowEstimator::movingHeight
+	int update(float vy, double movingHeight);
+	double amplitude = MIN_AMPLITUDE;	// pragul folosit la ultimul cadru, in pixeli
 	int reps = 0;			// repetari complete
 	int halves = 0;			// deplasari mari terminate (coborari + urcari)
 	int dir = 0;			// sensul deplasarii curente: +1 in jos, -1 in sus, 0 inca necunoscut
