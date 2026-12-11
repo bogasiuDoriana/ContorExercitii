@@ -1,34 +1,49 @@
 // windows.h inaintea OpenCV: altfel ACCESS_MASK este ambiguu (using namespace cv)
 #define NOMINMAX
 #include <windows.h>
+#include <algorithm>
 #include <filesystem>
 
 #include "contor.h"
 
 namespace fs = std::filesystem;
 
+bool isCamera(const string& source)
+{
+	return !source.empty() && all_of(source.begin(), source.end(), ::isdigit);
+}
+
+double elapsedSeconds(bool camera, int frameNum, double fps, int64 start)
+{
+	return camera ? (getTickCount() - start) / getTickFrequency() : frameNum / fps;
+}
+
 string resultsFolder(const string& source)
 {
-	fs::path folder = fs::path("results") / fs::path(source).stem();
+	fs::path folder = fs::path("results") / (isCamera(source) ? fs::path("camera") : fs::path(source).stem());
 	fs::create_directories(folder);
 	return folder.string();
 }
 
-Mat resizeFrame(const Mat& frame, int maxSize)
+Mat resizeFrame(const Mat& frame, int maxSize, int interpolation)
 {
 	double scale = (double)maxSize / max(frame.rows, frame.cols);
 	if (scale >= 1)
 		return frame;
 	Mat dst;
-	resize(frame, dst, Size(), scale, scale, INTER_AREA);
+	resize(frame, dst, Size(), scale, scale, interpolation);
 	return dst;
 }
 
 VideoCapture openVideo(const string& path)
 {
-	VideoCapture cap(path);
+	VideoCapture cap;
+	if (isCamera(path))
+		cap.open(stoi(path), CAP_DSHOW);
+	else
+		cap.open(path);
 	if (!cap.isOpened()) {
-		printf("Nu pot deschide clipul: %s\n", path.c_str());
+		printf("Nu pot deschide sursa: %s\n", path.c_str());
 		exit(1);
 	}
 	return cap;

@@ -7,6 +7,7 @@
 #include "contor.h"
 
 #include <filesystem>
+#include <future>
 #include <fstream>
 #include <sstream>
 
@@ -50,9 +51,14 @@ void Live(const string& video, bool show)
 	VideoCapture cap = openVideo(video);
 	double fps = cap.get(CAP_PROP_FPS);
 	if (fps <= 0) fps = 30;
+	bool camera = isCamera(video);
+	int64 start = getTickCount();
 	string folder = resultsFolder(video);
-	vector<CounterRow> counter = readCounter(folder + "/unghiuri.csv");
-	if (counter.empty())
+	// la camera nu exista unghiuri.csv pentru aceleasi cadre: se afiseaza doar prelucrarile OpenCV
+	vector<CounterRow> counter;
+	if (!isCamera(video))
+		counter = readCounter(folder + "/unghiuri.csv");
+	if (counter.empty() && !isCamera(video))
 		printf("Nu am gasit %s/unghiuri.csv: ruleaza intai python app.py %s (contorul nu va fi afisat)\n",
 			folder.c_str(), video.c_str());
 
@@ -65,6 +71,10 @@ void Live(const string& video, bool show)
 	const Scalar CYAN(255, 255, 0), YELLOW(0, 255, 255), GREEN(0, 220, 0), WHITE(255, 255, 255), RED(0, 0, 255);
 
 	Person haarPerson{ Rect(), 0 };
+	// Haar (~60 ms) si scrierea in live.avi (~15 ms) ruleaza pe fire separate, in paralel cu cadrul urmator
+	future<Person> haarJob;
+	future<void> writeJob;
+	int64 shownAt = getTickCount();
 	int frameNum = -1, total = (int)cap.get(CAP_PROP_FRAME_COUNT);
 	Mat frame;
 	for (;;)
@@ -73,11 +83,11 @@ void Live(const string& video, bool show)
 		if (frame.empty())
 			break;
 		++frameNum;
-		frame = resizeFrame(frame);
+		frame = resizeFrame(frame, 960, INTER_LINEAR);
 		Mat out = frame.clone();
 
 		// L5: conturul zonelor in miscare
-		Mat mask = motion.update(frame, frameNum / fps);
+		Mat mask = motion.update(frame, elapsedSeconds(camera, frameNum, fps, start));
 		vector<vector<Point>> contours;
 		findContours(mask, contours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
 		double minArea = 0.002 * frame.total();
@@ -103,16 +113,19 @@ void Live(const string& video, bool show)
 		}
 
 		// L10/L11: Haar + MBSAS la fiecare al 5-lea cadru (detectia e lenta); se pastreaza ultimul rezultat
-		if (haarOk && frameNum % 5 == 0) {
-			int mbh = frame.rows / 4;
-			vector<Rect> fb, ub, lb;
-			vector<Element> X;
-			haar.detectParts(frame, mbh, fb, ub, lb);
-			vector<Person> persons = GroupL11(fb, ub, lb, mbh, X);
-			haarPerson = { Rect(), 0 };
-			for (const Person& p : persons)
-				if (p.cf > haarPerson.cf) haarPerson = p;
-		}
+		if (haarJob.valid() && haarJob.wait_for(chrono::seconds(0)) == future_status::ready)
+			haarPerson = haarJob.get();
+		if (haarOk && frameNum % 5 == 0 && !haarJob.valid())
+			haarJob = async(launch::async, [&haar](Mat img) {
+				int mbh = img.rows / 4;
+				vector<Rect> fb, ub, lb;
+				vector<Element> X;
+				haar.detectParts(img, mbh, fb, ub, lb);
+				Person best{ Rect(), 0 };
+				for (const Person& p : GroupL11(fb, ub, lb, mbh, X))
+					if (p.cf > best.cf) best = p;
+				return best;
+			}, frame.clone());
 		if (haarPerson.cf > 0) {
 			rectangle(out, haarPerson.r, GREEN, 2, LINE_AA);
 			drawLabel(out, format("Haar L11: %.2f", haarPerson.cf), haarPerson.r.tl() + Point(0, -8), GREEN, 0.6);
@@ -131,23 +144,33 @@ void Live(const string& video, bool show)
 			motion.paused ? RED : CYAN });
 		lines.push_back({ haarPerson.cf > 0 ? format("Persoana Haar (L11): %.2f", haarPerson.cf)
 			: string("Persoana Haar (L11): -"), GREEN });
-		Mat overlay = out.clone();
-		rectangle(overlay, Rect(0, 0, 380, 12 + 30 * (int)lines.size()), Scalar(0, 0, 0), FILLED);
-		addWeighted(overlay, 0.5, out, 0.5, 0, out);
+		Mat panel = out(Rect(0, 0, min(380, out.cols), min(12 + 30 * (int)lines.size(), out.rows)));
+		panel *= 0.5;	// fundal semitransparent doar sub panou
+
 		for (int i = 0; i < lines.size(); i++)
 			drawLabel(out, lines[i].first, Point(10, 30 + 30 * i), lines[i].second);
 
 		if (!writer.isOpened())
 			writer.open(folder + "/live.avi", VideoWriter::fourcc('M', 'J', 'P', 'G'), fps, out.size());
-		writer << out;
+		if (writeJob.valid())
+			writeJob.wait();
+		writeJob = async(launch::async, [&writer](Mat img) { writer << img; }, out);
 		if (frameNum == (total > 0 ? total / 2 : 0))
 			saveImage(folder + "/10_live.png", out);
 		if (show) {
 			imshow("Contor exercitii - OpenCV live (ESC = iesire)", out);
-			if (waitKey(1) == 27)
+			// clipul nu ruleaza mai repede decat in realitate
+			double elapsed = (getTickCount() - shownAt) * 1000.0 / getTickFrequency();
+			int delay = max(1, (int)(1000.0 / fps - elapsed));
+			if (waitKey(delay) == 27)
 				break;
+			shownAt = getTickCount();
 		}
 	}
+	if (writeJob.valid())
+		writeJob.wait();
+	if (haarJob.valid())
+		haarJob.wait();
 	if (show)
 		destroyAllWindows();
 	printf("Cadre: %d\nClip adnotat salvat in %s/live.avi\n", frameNum + 1, folder.c_str());

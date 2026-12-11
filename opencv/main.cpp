@@ -8,6 +8,7 @@
 //   opencv\x64\Release\ContorOpenCV.exe praguri results\clip\unghiuri.csv   L11 (MBSAS)
 //   opencv\x64\Release\ContorOpenCV.exe live    videos\clip.mp4             toate peste clip + contorul
 //   opencv\x64\Release\ContorOpenCV.exe contor  videos\clip.mp4             L7: repetari doar din fluxul optic
+// In loc de clip se poate da 0 = camera web (toate comenzile, in afara de praguri); iesire cu ESC.
 // Optiunea --fara-afisare (la final) proceseaza fara ferestre.
 #include "contor.h"
 
@@ -16,7 +17,8 @@
 
 static void usage()
 {
-	printf("Utilizare: ContorOpenCV.exe <miscare|flux|haar|praguri|live|contor> <fisier> [--fara-afisare]\n");
+	printf("Utilizare: ContorOpenCV.exe <miscare|flux|haar|praguri|live|contor> <fisier|0> [--fara-afisare]\n");
+	printf("  0 = camera web (iesire cu ESC)\n");
 }
 
 static bool runCommand(const string& cmd, const string& file, bool show)
@@ -36,7 +38,8 @@ int main(int argc, char** argv)
 	utils::logging::setLogLevel(utils::logging::LOG_LEVEL_ERROR);
 
 	if (argc >= 3) {
-		bool show = !(argc >= 4 && string(argv[3]) == "--fara-afisare");
+		// camera nu are sfarsit: fara fereastra nu s-ar putea opri cu ESC
+		bool show = isCamera(argv[2]) || !(argc >= 4 && string(argv[3]) == "--fara-afisare");
 		if (!runCommand(argv[1], argv[2], show)) {
 			usage();
 			return 1;
@@ -64,7 +67,7 @@ int main(int argc, char** argv)
 			break;
 		if (op < 1 || op > 6)
 			continue;
-		printf(op == 4 ? "Calea catre unghiuri.csv: " : "Calea clipului: ");
+		printf(op == 4 ? "Calea catre unghiuri.csv: " : "Calea clipului (0 = camera web): ");
 		string file;
 		cin >> ws;
 		getline(cin, file);
